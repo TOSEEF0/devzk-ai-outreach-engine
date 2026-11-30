@@ -1,0 +1,1293 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL PRIMITIVES ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    // Allow single-doc get on an uncreated canonical UID-prefixed document during tx.get()/getDoc() pre-checks
+    function isUncreatedCanonicalDoc(docId, suffixPattern) {
+      return isVerifiedUser()
+        && isValidId(docId)
+        && isValidId(request.auth.uid)
+        && resource == null
+        && docId.matches('^' + request.auth.uid + '_' + suffixPattern + '$');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptionalMap(data, key) {
+      return !(key in data) || data[key] == null || data[key] is map;
+    }
+
+    function isBoundedStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || (val[0] is string && val[0].size() <= 400));
+    }
+
+    function isValidValidationStatus(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['Publicly Found', 'Syntax Valid', 'Domain Valid', 'MX Available', 'Needs Review', 'Invalid', 'Duplicate', 'Not Found'];
+    }
+
+    function isValidEmailSourceType(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['youtube', 'official_website', 'public_web_page'];
+    }
+
+    function isValidEmailTone(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['professional', 'friendly', 'direct', 'premium', 'concise'];
+    }
+
+    function isValidResearchDepth(val) {
+      return val is string
+        && val.size() <= 16
+        && val in ['standard', 'deep', 'maximum'];
+    }
+
+    function isValidCrmStage(val) {
+      return val is string
+        && val.size() <= 32
+        && val in [
+          'New Lead', 'Researched', 'Contact Found', 'Qualified', 'Draft Ready',
+          'Approved', 'Contacted', 'Replied', 'Interested', 'Negotiation',
+          'Meeting Scheduled', 'Won', 'Lost', 'Do Not Contact'
+        ];
+    }
+
+    function isValidLeadCategory(val) {
+      return val is string
+        && val.size() <= 24
+        && val in ['High Priority', 'Good Potential', 'Low Priority', 'Needs Review', 'Do Not Contact'];
+    }
+
+    function isValidQueueStatus(val) {
+      return val is string
+        && val.size() <= 24
+        && val in [
+          'draft', 'pending_approval', 'approved', 'scheduled', 'sending', 'sent',
+          'failed', 'cancelled', 'replied', 'bounced', 'unsubscribed', 'suppressed'
+        ];
+    }
+
+    function isValidReplyClassification(val) {
+      return val is string
+        && val.size() <= 32
+        && val in [
+          'Interested', 'Wants Pricing', 'Wants Portfolio', 'Wants More Information',
+          'Not Interested', 'Not Now', 'Meeting Request', 'Unsubscribe',
+          'Out of Office', 'Unclear'
+        ];
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isOptionalString(data, 'photoURL', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+        'ownerId', 'dailyQuotaLimit', 'quotaUsageDate', 'quotaUsedToday',
+        'browserResearchEnabled', 'maxPagesPerQuery', 'maxQueriesPerCampaign',
+        'qualifiedScoreThreshold', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'dailyQuotaLimit', 'quotaUsageDate', 'quotaUsedToday',
+        'browserResearchEnabled', 'maxPagesPerQuery', 'maxQueriesPerCampaign',
+        'qualifiedScoreThreshold', 'lastConnectivityCheckAt',
+        'geminiModel', 'businessWebsite', 'researchBatchSize', 'researchDelayMs',
+        'defaultResearchDepth', 'defaultEmailTone', 'dailySendLimit',
+        'minDelayBetweenSendsSec', 'sendingWindowStartHour', 'sendingWindowEndHour',
+        'sendingTimezone', 'followup1Days', 'followup2Days', 'scoringWeights',
+        'geminiCallsUsed', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.dailyQuotaLimit is number && data.dailyQuotaLimit >= 100 && data.dailyQuotaLimit <= 1000000
+      && data.quotaUsageDate is string && data.quotaUsageDate.size() == 10 && data.quotaUsageDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.quotaUsedToday is number && data.quotaUsedToday >= 0 && data.quotaUsedToday <= 2000000
+      && data.browserResearchEnabled is bool
+      && data.maxPagesPerQuery is number && data.maxPagesPerQuery >= 1 && data.maxPagesPerQuery <= 10
+      && data.maxQueriesPerCampaign is number && data.maxQueriesPerCampaign >= 1 && data.maxQueriesPerCampaign <= 40
+      && data.qualifiedScoreThreshold is number && data.qualifiedScoreThreshold >= 0 && data.qualifiedScoreThreshold <= 100
+      && isOptionalString(data, 'lastConnectivityCheckAt', 64)
+      && (!('geminiModel' in data) || data.geminiModel == null || (data.geminiModel is string && data.geminiModel.size() <= 64 && data.geminiModel in ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']))
+      && isOptionalString(data, 'businessWebsite', 300)
+      && isOptionalNumber(data, 'researchBatchSize', 1, 50)
+      && isOptionalNumber(data, 'researchDelayMs', 0, 30000)
+      && (!('defaultResearchDepth' in data) || data.defaultResearchDepth == null || isValidResearchDepth(data.defaultResearchDepth))
+      && (!('defaultEmailTone' in data) || data.defaultEmailTone == null || isValidEmailTone(data.defaultEmailTone))
+      && isOptionalNumber(data, 'dailySendLimit', 1, 500)
+      && isOptionalNumber(data, 'minDelayBetweenSendsSec', 30, 3600)
+      && isOptionalNumber(data, 'sendingWindowStartHour', 0, 23)
+      && isOptionalNumber(data, 'sendingWindowEndHour', 1, 24)
+      && isOptionalString(data, 'sendingTimezone', 64)
+      && isOptionalNumber(data, 'followup1Days', 1, 30)
+      && isOptionalNumber(data, 'followup2Days', 1, 60)
+      && isOptionalMap(data, 'scoringWeights')
+      && isOptionalNumber(data, 'geminiCallsUsed', 0, 1000000)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCampaign(data) {
+      return data.keys().hasAll([
+        'ownerId', 'campaign_name', 'niche', 'hashtags', 'keywords', 'cities',
+        'no_geo_restriction', 'minimum_subscribers', 'include_hidden_subscribers',
+        'requested_lead_count', 'discovered_count', 'upload_activity_preference',
+        'min_public_videos', 'require_niche_match', 'exclude_previously_discovered',
+        'exclude_previously_contacted', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'campaign_name', 'niche', 'hashtags', 'keywords', 'country', 'cities',
+        'no_geo_restriction', 'minimum_subscribers', 'maximum_subscribers',
+        'include_hidden_subscribers', 'requested_lead_count', 'discovered_count',
+        'upload_activity_preference', 'min_public_videos', 'require_niche_match',
+        'strict_country_match', 'exclude_previously_discovered', 'exclude_previously_contacted',
+        'status', 'outreach_paused', 'daily_send_limit', 'followup_enabled',
+        'followup_1_days', 'followup_2_days', 'email_tone', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.campaign_name is string && data.campaign_name.size() >= 2 && data.campaign_name.size() <= 120
+      && data.niche is string && data.niche.size() >= 2 && data.niche.size() <= 80
+      && isBoundedStringList(data.hashtags, 30)
+      && isBoundedStringList(data.keywords, 30)
+      && isOptionalString(data, 'country', 2)
+      && isBoundedStringList(data.cities, 15)
+      && data.no_geo_restriction is bool
+      && data.minimum_subscribers is number && data.minimum_subscribers >= 0 && data.minimum_subscribers <= 500000000
+      && isOptionalNumber(data, 'maximum_subscribers', 0, 500000000)
+      && data.include_hidden_subscribers is bool
+      && data.requested_lead_count is number && data.requested_lead_count >= 1 && data.requested_lead_count <= 2000
+      && data.discovered_count is number && data.discovered_count >= 0 && data.discovered_count <= 50000
+      && data.upload_activity_preference is string
+      && data.upload_activity_preference.size() <= 20
+      && data.upload_activity_preference in ['any', 'last_30_days', 'last_90_days', 'last_180_days', 'last_365_days']
+      && data.min_public_videos is number && data.min_public_videos >= 0 && data.min_public_videos <= 100000
+      && data.require_niche_match is bool
+      && isOptionalBool(data, 'strict_country_match')
+      && data.exclude_previously_discovered is bool
+      && data.exclude_previously_contacted is bool
+      && data.status is string
+      && data.status.size() <= 20
+      && data.status in ['draft', 'running', 'paused', 'completed', 'stopped', 'failed', 'quota_exhausted']
+      && isOptionalBool(data, 'outreach_paused')
+      && isOptionalNumber(data, 'daily_send_limit', 1, 500)
+      && isOptionalBool(data, 'followup_enabled')
+      && isOptionalNumber(data, 'followup_1_days', 1, 30)
+      && isOptionalNumber(data, 'followup_2_days', 1, 60)
+      && (!('email_tone' in data) || data.email_tone == null || isValidEmailTone(data.email_tone))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDiscoveryJob(data) {
+      return data.keys().hasAll([
+        'ownerId', 'campaignId', 'campaignName', 'queryQueue', 'totalPlannedQueries',
+        'currentQueryIndex', 'currentPageNumber', 'completedQueries', 'pagesProcessed',
+        'channelsDiscovered', 'duplicatesSkipped', 'filteredOutCount', 'quotaUsed',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'campaignId', 'campaignName', 'currentQuery', 'queryQueue',
+        'totalPlannedQueries', 'currentQueryIndex', 'nextPageToken', 'currentPageNumber',
+        'completedQueries', 'pagesProcessed', 'channelsDiscovered', 'duplicatesSkipped',
+        'filteredOutCount', 'quotaUsed', 'status', 'errorMessage',
+        'pipelineCounters', 'rejectionReasons', 'campaignConfig',
+        'startedAt', 'completedAt', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.campaignId)
+      && data.campaignName is string && data.campaignName.size() >= 1 && data.campaignName.size() <= 120
+      && isOptionalString(data, 'currentQuery', 240)
+      && data.queryQueue is list && data.queryQueue.size() <= 40 && (data.queryQueue.size() == 0 || data.queryQueue[0] is map)
+      && data.totalPlannedQueries is number && data.totalPlannedQueries >= 0 && data.totalPlannedQueries <= 40
+      && data.currentQueryIndex is number && data.currentQueryIndex >= 0 && data.currentQueryIndex <= 40
+      && isOptionalString(data, 'nextPageToken', 256)
+      && data.currentPageNumber is number && data.currentPageNumber >= 0 && data.currentPageNumber <= 20
+      && data.completedQueries is number && data.completedQueries >= 0 && data.completedQueries <= 40
+      && data.pagesProcessed is number && data.pagesProcessed >= 0 && data.pagesProcessed <= 1000
+      && data.channelsDiscovered is number && data.channelsDiscovered >= 0 && data.channelsDiscovered <= 50000
+      && data.duplicatesSkipped is number && data.duplicatesSkipped >= 0 && data.duplicatesSkipped <= 50000
+      && data.filteredOutCount is number && data.filteredOutCount >= 0 && data.filteredOutCount <= 50000
+      && data.quotaUsed is number && data.quotaUsed >= 0 && data.quotaUsed <= 2000000
+      && data.status is string
+      && data.status.size() <= 20
+      && data.status in ['pending', 'running', 'paused', 'completed', 'stopped', 'failed', 'quota_exhausted']
+      && isOptionalString(data, 'errorMessage', 1000)
+      && isOptionalMap(data, 'pipelineCounters')
+      && isOptionalMap(data, 'rejectionReasons')
+      && isOptionalMap(data, 'campaignConfig')
+      && isOptionalString(data, 'startedAt', 64)
+      && isOptionalString(data, 'completedAt', 64)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidChannelLead(data) {
+      return data.keys().hasAll([
+        'ownerId', 'youtube_channel_id', 'channel_name', 'channel_url', 'description',
+        'hidden_subscriber_count', 'video_count', 'view_count', 'location_evidence_type',
+        'location_evidence', 'recent_long_form_videos', 'niche', 'relevance_score',
+        'discovery_source', 'research_status', 'previously_contacted',
+        'matched_subscriber_filter', 'campaign_ids', 'discovered_at', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'youtube_channel_id', 'channel_name', 'channel_url', 'custom_url',
+        'description', 'subscriber_count', 'hidden_subscriber_count', 'video_count',
+        'view_count', 'reported_country', 'location_evidence_type', 'location_evidence',
+        'channel_created_at', 'last_upload_date', 'recent_long_form_videos',
+        'avg_recent_video_duration_sec', 'niche', 'relevance_score', 'score_explanation',
+        'discovery_source', 'research_status', 'public_website_url', 'previously_contacted',
+        'do_not_contact', 'crm_stage', 'qualification_score', 'lead_category',
+        'qualification_breakdown', 'crm_notes', 'matched_subscriber_filter', 'campaign_ids',
+        'discovered_at', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && data.channel_url is string && data.channel_url.size() >= 10 && data.channel_url.size() <= 300
+      && isOptionalString(data, 'custom_url', 120)
+      && data.description is string && data.description.size() <= 10000
+      && isOptionalNumber(data, 'subscriber_count', 0, 1000000000)
+      && data.hidden_subscriber_count is bool
+      && data.video_count is number && data.video_count >= 0 && data.video_count <= 10000000
+      && data.view_count is number && data.view_count >= 0 && data.view_count <= 1000000000000
+      && isOptionalString(data, 'reported_country', 8)
+      && data.location_evidence_type is string && data.location_evidence_type.size() <= 32
+      && data.location_evidence_type in ['channel_reported_country', 'public_business_location', 'search_location_context', 'unknown']
+      && data.location_evidence is map
+      && isOptionalString(data, 'channel_created_at', 64)
+      && isOptionalString(data, 'last_upload_date', 64)
+      && data.recent_long_form_videos is number && data.recent_long_form_videos >= 0 && data.recent_long_form_videos <= 1000
+      && isOptionalNumber(data, 'avg_recent_video_duration_sec', 0, 864000)
+      && data.niche is string && data.niche.size() <= 80
+      && data.relevance_score is number && data.relevance_score >= 0 && data.relevance_score <= 100
+      && isOptionalMap(data, 'score_explanation')
+      && data.discovery_source is string && data.discovery_source.size() <= 32
+      && data.discovery_source in ['youtube_api_v3', 'public_page_research', 'web_search_provider']
+      && data.research_status is string && data.research_status.size() <= 24
+      && data.research_status in ['discovered', 'enriched', 'qualified', 'below_threshold', 'contacted']
+      && isOptionalString(data, 'public_website_url', 400)
+      && data.previously_contacted is bool
+      && isOptionalBool(data, 'do_not_contact')
+      && (!('crm_stage' in data) || data.crm_stage == null || isValidCrmStage(data.crm_stage))
+      && isOptionalNumber(data, 'qualification_score', 0, 100)
+      && (!('lead_category' in data) || data.lead_category == null || isValidLeadCategory(data.lead_category))
+      && isOptionalMap(data, 'qualification_breakdown')
+      && isOptionalString(data, 'crm_notes', 4000)
+      && data.matched_subscriber_filter is bool
+      && isBoundedStringList(data.campaign_ids, 50)
+      && data.discovered_at is string && data.discovered_at.size() <= 64
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSearchHistory(data) {
+      return data.keys().hasAll([
+        'ownerId', 'campaignId', 'jobId', 'searchQuery', 'searchType',
+        'searchSource', 'pageNumber', 'resultsFound', 'quotaCost',
+        'executionStatus', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'campaignId', 'jobId', 'searchQuery', 'searchType',
+        'searchSource', 'pageNumber', 'resultsFound', 'quotaCost',
+        'executionStatus', 'errorMessage', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.campaignId)
+      && isValidId(data.jobId)
+      && data.searchQuery is string && data.searchQuery.size() >= 1 && data.searchQuery.size() <= 240
+      && data.searchType is string && data.searchType.size() <= 16
+      && data.searchType in ['video', 'channel']
+      && data.searchSource is string && data.searchSource.size() <= 32
+      && data.searchSource in ['youtube_api_v3', 'public_page_research', 'web_search_provider']
+      && data.pageNumber is number && data.pageNumber >= 1 && data.pageNumber <= 50
+      && data.resultsFound is number && data.resultsFound >= 0 && data.resultsFound <= 100
+      && data.quotaCost is number && data.quotaCost >= 0 && data.quotaCost <= 1000
+      && data.executionStatus is string && data.executionStatus.size() <= 20
+      && data.executionStatus in ['success', 'empty', 'error', 'quota_exceeded']
+      && isOptionalString(data, 'errorMessage', 1000)
+      && data.createdAt is timestamp;
+    }
+
+    function isValidEmailResearch(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'contact_page_urls', 'public_business_summary', 'recent_video_titles',
+        'recent_video_descriptions', 'primary_validation_status', 'emails_found_count',
+        'sources_checked', 'research_progress', 'retry_count', 'research_notes',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'official_website_url', 'contact_page_urls', 'public_business_summary',
+        'recent_video_titles', 'recent_video_descriptions', 'primary_email',
+        'primary_email_source_url', 'primary_email_source_type', 'primary_validation_status',
+        'emails_found_count', 'sources_checked', 'research_progress', 'retry_count',
+        'error_message', 'research_notes', 'last_researched_at', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && isOptionalString(data, 'official_website_url', 400)
+      && isBoundedStringList(data.contact_page_urls, 15)
+      && data.public_business_summary is string && data.public_business_summary.size() <= 4000
+      && isBoundedStringList(data.recent_video_titles, 10)
+      && isBoundedStringList(data.recent_video_descriptions, 10)
+      && isOptionalString(data, 'primary_email', 254)
+      && isOptionalString(data, 'primary_email_source_url', 500)
+      && (!('primary_email_source_type' in data) || data.primary_email_source_type == null || isValidEmailSourceType(data.primary_email_source_type))
+      && isValidValidationStatus(data.primary_validation_status)
+      && data.emails_found_count is number && data.emails_found_count >= 0 && data.emails_found_count <= 50
+      && isBoundedStringList(data.sources_checked, 20)
+      && data.research_progress is string && data.research_progress.size() <= 24
+      && data.research_progress in ['pending', 'in_progress', 'completed', 'failed', 'skipped_dnc']
+      && data.retry_count is number && data.retry_count >= 0 && data.retry_count <= 50
+      && isOptionalString(data, 'error_message', 1000)
+      && data.research_notes is string && data.research_notes.size() <= 2000
+      && isOptionalString(data, 'last_researched_at', 64)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidDiscoveredEmail(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'email', 'email_normalized', 'source_url', 'source_type',
+        'validation_status', 'confidence_level', 'research_notes',
+        'is_primary', 'discovered_at', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'email', 'email_normalized', 'source_url', 'source_type',
+        'validation_status', 'confidence_level', 'research_notes',
+        'is_primary', 'discovered_at', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+      && data.email_normalized is string && data.email_normalized.size() >= 3 && data.email_normalized.size() <= 254
+      && data.source_url is string && data.source_url.size() >= 5 && data.source_url.size() <= 500
+      && isValidEmailSourceType(data.source_type)
+      && isValidValidationStatus(data.validation_status)
+      && data.confidence_level is string && data.confidence_level.size() <= 16
+      && data.confidence_level in ['high', 'medium', 'low', 'none']
+      && data.research_notes is string && data.research_notes.size() <= 1000
+      && data.is_primary is bool
+      && data.discovered_at is string && data.discovered_at.size() <= 64
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidEmailValidation(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'emailDocId', 'email',
+        'syntax_valid', 'domain_valid', 'mx_available', 'mx_records',
+        'is_disposable', 'is_duplicate', 'smtp_checked',
+        'validation_status', 'notes', 'validated_at', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'emailDocId', 'email',
+        'syntax_valid', 'domain_valid', 'mx_available', 'mx_records',
+        'is_disposable', 'is_duplicate', 'smtp_checked',
+        'validation_status', 'notes', 'validated_at', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.emailDocId)
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+      && data.syntax_valid is bool
+      && data.domain_valid is bool
+      && data.mx_available is bool
+      && isBoundedStringList(data.mx_records, 10)
+      && data.is_disposable is bool
+      && data.is_duplicate is bool
+      && data.smtp_checked is bool
+      && isValidValidationStatus(data.validation_status)
+      && data.notes is string && data.notes.size() <= 1000
+      && data.validated_at is string && data.validated_at.size() <= 64
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPersonalizedDraft(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'model_used', 'subject', 'greeting', 'opening', 'observation',
+        'service_intro', 'cta', 'closing', 'body', 'draft_status',
+        'needs_manual_personalization', 'personalization_notes', 'fact_basis',
+        'version', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'model_used', 'tone', 'subject', 'greeting', 'opening', 'observation',
+        'editing_opportunity', 'service_intro', 'cta', 'closing', 'body',
+        'followup_subject', 'followup_body', 'draft_status', 'approval_status',
+        'needs_manual_personalization', 'personalization_notes', 'fact_basis',
+        'version', 'error_message', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && data.model_used is string && data.model_used.size() >= 2 && data.model_used.size() <= 80
+      && (!('tone' in data) || data.tone == null || isValidEmailTone(data.tone))
+      && data.subject is string && data.subject.size() <= 240
+      && data.greeting is string && data.greeting.size() <= 200
+      && data.opening is string && data.opening.size() <= 1000
+      && data.observation is string && data.observation.size() <= 1500
+      && isOptionalString(data, 'editing_opportunity', 1500)
+      && data.service_intro is string && data.service_intro.size() <= 1000
+      && data.cta is string && data.cta.size() <= 600
+      && data.closing is string && data.closing.size() <= 400
+      && data.body is string && data.body.size() <= 6000
+      && isOptionalString(data, 'followup_subject', 240)
+      && isOptionalString(data, 'followup_body', 4000)
+      && data.draft_status is string && data.draft_status.size() <= 24
+      && data.draft_status in ['not_generated', 'generated', 'needs_manual_review', 'edited', 'failed']
+      && (!('approval_status' in data) || data.approval_status == null || (data.approval_status is string && data.approval_status.size() <= 24 && data.approval_status in ['pending_approval', 'approved', 'rejected']))
+      && data.needs_manual_personalization is bool
+      && data.personalization_notes is string && data.personalization_notes.size() <= 1000
+      && isBoundedStringList(data.fact_basis, 15)
+      && data.version is number && data.version >= 1 && data.version <= 1000
+      && isOptionalString(data, 'error_message', 1000)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidResearchJob(data) {
+      return data.keys().hasAll([
+        'ownerId', 'mode', 'lead_ids', 'total_leads', 'current_index',
+        'processed_count', 'emails_found_count', 'drafts_generated_count',
+        'failed_count', 'batch_size', 'delay_ms', 'generate_drafts',
+        'gemini_model', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'mode', 'lead_ids', 'total_leads', 'current_index',
+        'processed_count', 'emails_found_count', 'drafts_generated_count',
+        'failed_count', 'batch_size', 'delay_ms', 'generate_drafts',
+        'gemini_model', 'status', 'current_channel_name', 'error_message',
+        'startedAt', 'completedAt', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && data.mode is string && data.mode.size() <= 24
+      && data.mode in ['all', 'selected', 'without_email', 'retry_failed', 'drafts_only']
+      && isBoundedStringList(data.lead_ids, 500)
+      && data.total_leads is number && data.total_leads >= 0 && data.total_leads <= 500
+      && data.current_index is number && data.current_index >= 0 && data.current_index <= 500
+      && data.processed_count is number && data.processed_count >= 0 && data.processed_count <= 500
+      && data.emails_found_count is number && data.emails_found_count >= 0 && data.emails_found_count <= 500
+      && data.drafts_generated_count is number && data.drafts_generated_count >= 0 && data.drafts_generated_count <= 500
+      && data.failed_count is number && data.failed_count >= 0 && data.failed_count <= 500
+      && data.batch_size is number && data.batch_size >= 1 && data.batch_size <= 50
+      && data.delay_ms is number && data.delay_ms >= 0 && data.delay_ms <= 30000
+      && data.generate_drafts is bool
+      && data.gemini_model is string && data.gemini_model.size() <= 64
+      && data.gemini_model in ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']
+      && data.status is string && data.status.size() <= 20
+      && data.status in ['pending', 'running', 'paused', 'completed', 'cancelled', 'failed']
+      && isOptionalString(data, 'current_channel_name', 200)
+      && isOptionalString(data, 'error_message', 1000)
+      && isOptionalString(data, 'startedAt', 64)
+      && isOptionalString(data, 'completedAt', 64)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSendingQueueItem(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'recipient_email', 'recipient_normalized', 'sender_account', 'provider_id',
+        'subject', 'body', 'followup_step', 'idempotency_key', 'approval_status',
+        'status', 'retry_count', 'max_retries', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'campaign_id', 'recipient_email', 'recipient_normalized', 'sender_account',
+        'provider_id', 'subject', 'body', 'followup_step', 'parent_queue_id',
+        'idempotency_key', 'approval_status', 'status', 'scheduled_at', 'sent_at',
+        'provider_message_id', 'thread_id', 'error_message', 'retry_count',
+        'max_retries', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && isOptionalString(data, 'campaign_id', 128)
+      && data.recipient_email is string && data.recipient_email.size() >= 3 && data.recipient_email.size() <= 254
+      && data.recipient_normalized is string && data.recipient_normalized.size() >= 3 && data.recipient_normalized.size() <= 254
+      && data.sender_account is string && data.sender_account.size() >= 3 && data.sender_account.size() <= 254
+      && data.provider_id is string && data.provider_id.size() <= 24 && data.provider_id in ['zoho_mail', 'smtp', 'microsoft_graph', 'gmail', 'sandbox']
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240
+      && data.body is string && data.body.size() >= 1 && data.body.size() <= 6500
+      && data.followup_step is number && data.followup_step >= 0 && data.followup_step <= 5
+      && isOptionalString(data, 'parent_queue_id', 128)
+      && data.idempotency_key is string && data.idempotency_key.size() >= 5 && data.idempotency_key.size() <= 180
+      && data.approval_status is string && data.approval_status.size() <= 24 && data.approval_status in ['pending_approval', 'approved', 'rejected']
+      && isValidQueueStatus(data.status)
+      && isOptionalString(data, 'scheduled_at', 64)
+      && isOptionalString(data, 'sent_at', 64)
+      && isOptionalString(data, 'provider_message_id', 240)
+      && isOptionalString(data, 'thread_id', 240)
+      && isOptionalString(data, 'error_message', 1000)
+      && data.retry_count is number && data.retry_count >= 0 && data.retry_count <= 10
+      && data.max_retries is number && data.max_retries >= 0 && data.max_retries <= 10
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFollowupSchedule(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'initial_queue_id', 'recipient_email',
+        'recipient_normalized', 'step_number', 'subject', 'body', 'delay_days',
+        'scheduled_for', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'campaign_id', 'initial_queue_id',
+        'recipient_email', 'recipient_normalized', 'step_number', 'subject',
+        'body', 'delay_days', 'scheduled_for', 'status', 'stop_reason',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isOptionalString(data, 'campaign_id', 128)
+      && isValidId(data.initial_queue_id)
+      && data.recipient_email is string && data.recipient_email.size() >= 3 && data.recipient_email.size() <= 254
+      && data.recipient_normalized is string && data.recipient_normalized.size() >= 3 && data.recipient_normalized.size() <= 254
+      && data.step_number is number && data.step_number >= 1 && data.step_number <= 3
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 240
+      && data.body is string && data.body.size() >= 1 && data.body.size() <= 6500
+      && data.delay_days is number && data.delay_days >= 1 && data.delay_days <= 60
+      && data.scheduled_for is string && data.scheduled_for.size() <= 64
+      && data.status is string && data.status.size() <= 20 && data.status in ['scheduled', 'queued', 'sent', 'stopped', 'cancelled']
+      && isOptionalString(data, 'stop_reason', 400)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidReplyMessage(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'sender_email', 'recipient_email', 'subject', 'message_id',
+        'received_at', 'reply_content', 'classification', 'classification_confidence',
+        'classification_summary', 'suggested_reply_subject', 'suggested_reply_body',
+        'conversation_status', 'followups_stopped', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'campaign_id', 'queue_item_id', 'sender_email', 'recipient_email',
+        'subject', 'message_id', 'thread_id', 'received_at', 'reply_content',
+        'classification', 'classification_confidence', 'classification_summary',
+        'suggested_reply_subject', 'suggested_reply_body', 'conversation_status',
+        'followups_stopped', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && isOptionalString(data, 'campaign_id', 128)
+      && isOptionalString(data, 'queue_item_id', 128)
+      && data.sender_email is string && data.sender_email.size() >= 3 && data.sender_email.size() <= 254
+      && data.recipient_email is string && data.recipient_email.size() >= 3 && data.recipient_email.size() <= 254
+      && data.subject is string && data.subject.size() <= 240
+      && data.message_id is string && data.message_id.size() >= 1 && data.message_id.size() <= 240
+      && isOptionalString(data, 'thread_id', 240)
+      && data.received_at is string && data.received_at.size() <= 64
+      && data.reply_content is string && data.reply_content.size() <= 10000
+      && isValidReplyClassification(data.classification)
+      && data.classification_confidence is number && data.classification_confidence >= 0 && data.classification_confidence <= 100
+      && data.classification_summary is string && data.classification_summary.size() <= 1000
+      && data.suggested_reply_subject is string && data.suggested_reply_subject.size() <= 240
+      && data.suggested_reply_body is string && data.suggested_reply_body.size() <= 6000
+      && data.conversation_status is string && data.conversation_status.size() <= 20 && data.conversation_status in ['unread', 'reviewed', 'responded', 'archived']
+      && data.followups_stopped is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSuppressionEntry(data) {
+      return data.keys().hasAll([
+        'ownerId', 'email_hash', 'email', 'email_normalized',
+        'reason', 'source', 'notes', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'email_hash', 'email', 'email_normalized',
+        'channelDocId', 'channel_name', 'campaign_id',
+        'reason', 'source', 'notes', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.email_hash)
+      && data.email_hash.size() >= 4 && data.email_hash.size() <= 64
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+      && data.email_normalized is string && data.email_normalized.size() >= 3 && data.email_normalized.size() <= 254
+      && isOptionalString(data, 'channelDocId', 128)
+      && isOptionalString(data, 'channel_name', 200)
+      && isOptionalString(data, 'campaign_id', 128)
+      && data.reason is string && data.reason.size() <= 24 && data.reason in ['unsubscribe', 'bounce', 'do_not_contact', 'reply_opt_out', 'manual']
+      && data.source is string && data.source.size() <= 120
+      && data.notes is string && data.notes.size() <= 1000
+      && data.createdAt is timestamp;
+    }
+
+    function isValidCrmActivity(data) {
+      return data.keys().hasAll([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'activity_type', 'title', 'details', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'channelDocId', 'youtube_channel_id', 'channel_name',
+        'campaign_id', 'activity_type', 'title', 'details',
+        'previous_stage', 'new_stage', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == request.auth.uid
+      && isValidId(data.channelDocId)
+      && isValidId(data.youtube_channel_id)
+      && data.youtube_channel_id.size() >= 5 && data.youtube_channel_id.size() <= 64
+      && data.channel_name is string && data.channel_name.size() >= 1 && data.channel_name.size() <= 200
+      && isOptionalString(data, 'campaign_id', 128)
+      && data.activity_type is string && data.activity_type.size() <= 32
+      && data.activity_type in [
+        'stage_change', 'note', 'email_researched', 'draft_generated',
+        'draft_approved', 'email_sent', 'followup_scheduled', 'followup_stopped',
+        'reply_received', 'suppressed', 'bounced', 'meeting_scheduled', 'proposal_sent'
+      ]
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+      && data.details is string && data.details.size() <= 2000
+      && (!('previous_stage' in data) || data.previous_stage == null || isValidCrmStage(data.previous_stage))
+      && (!('new_stage' in data) || data.new_stage == null || isValidCrmStage(data.new_stage))
+      && data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. User Profiles (Strict PII Isolation — owner only, no list)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. User Settings & Daily Quota Ledger (Owner only, no list)
+    match /user_settings/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dailyQuotaLimit', 'browserResearchEnabled', 'maxPagesPerQuery',
+            'maxQueriesPerCampaign', 'qualifiedScoreThreshold', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'geminiModel', 'businessWebsite', 'researchBatchSize', 'researchDelayMs',
+            'defaultResearchDepth', 'defaultEmailTone', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dailySendLimit', 'minDelayBetweenSendsSec', 'sendingWindowStartHour',
+            'sendingWindowEndHour', 'sendingTimezone', 'followup1Days', 'followup2Days',
+            'scoringWeights', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'geminiCallsUsed', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'quotaUsageDate', 'quotaUsedToday', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastConnectivityCheckAt', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // 3. Discovery & Outreach Campaigns
+    match /campaigns/{campaignId} {
+      allow get: if isVerifiedUser()
+        && isValidId(campaignId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(campaignId)
+        && isValidCampaign(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(campaignId)
+        && isValidCampaign(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'discovered_count', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'outreach_paused', 'daily_send_limit', 'followup_enabled',
+            'followup_1_days', 'followup_2_days', 'email_tone', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(campaignId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 4. Discovery Jobs
+    match /discovery_jobs/{jobId} {
+      allow get: if isVerifiedUser()
+        && isValidId(jobId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidDiscoveryJob(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/campaigns/$(incoming().campaignId))
+        && get(/databases/$(database)/documents/campaigns/$(incoming().campaignId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidDiscoveryJob(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().campaignId == existing().campaignId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'completed'
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentQuery', 'currentQueryIndex', 'nextPageToken', 'currentPageNumber',
+            'completedQueries', 'pagesProcessed', 'channelsDiscovered',
+            'duplicatesSkipped', 'filteredOutCount', 'quotaUsed',
+            'pipelineCounters', 'rejectionReasons',
+            'status', 'errorMessage', 'startedAt', 'completedAt', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'errorMessage', 'startedAt', 'completedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // 5. Deduplicated YouTube Channel Leads (Canonical Doc ID enforces duplicate protection)
+    match /channels/{channelDocId} {
+      allow get: if isUncreatedCanonicalDoc(channelDocId, '[a-zA-Z0-9_\\-]{5,64}')
+        || isVerifiedUser()
+        && isValidId(channelDocId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(channelDocId)
+        && isValidChannelLead(incoming())
+        && channelDocId == request.auth.uid + '_' + incoming().youtube_channel_id
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(channelDocId)
+        && isValidChannelLead(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().youtube_channel_id == existing().youtube_channel_id
+        && incoming().discovered_at == existing().discovered_at
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'research_status', 'previously_contacted', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'do_not_contact', 'crm_stage', 'lead_category', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'public_website_url', 'research_status', 'crm_stage', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'crm_stage', 'crm_notes', 'previously_contacted', 'research_status',
+            'qualification_score', 'lead_category', 'qualification_breakdown', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'channel_name', 'channel_url', 'custom_url', 'description',
+            'subscriber_count', 'hidden_subscriber_count', 'video_count', 'view_count',
+            'reported_country', 'location_evidence_type', 'location_evidence',
+            'channel_created_at', 'last_upload_date', 'recent_long_form_videos',
+            'avg_recent_video_duration_sec', 'niche', 'relevance_score',
+            'score_explanation', 'research_status', 'public_website_url',
+            'matched_subscriber_filter', 'campaign_ids', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(channelDocId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. Search History (Append-only audit log with Master Gate)
+    match /search_history/{historyId} {
+      allow get: if isVerifiedUser()
+        && isValidId(historyId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(historyId)
+        && isValidSearchHistory(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/campaigns/$(incoming().campaignId))
+        && get(/databases/$(database)/documents/campaigns/$(incoming().campaignId)).data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/discovery_jobs/$(incoming().jobId))
+        && get(/databases/$(database)/documents/discovery_jobs/$(incoming().jobId)).data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 7. Email Research
+    match /email_research/{researchId} {
+      allow get: if isUncreatedCanonicalDoc(researchId, '[a-zA-Z0-9_\\-]{5,64}')
+        || isVerifiedUser()
+        && isValidId(researchId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(researchId)
+        && isValidEmailResearch(incoming())
+        && researchId == incoming().channelDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(researchId)
+        && isValidEmailResearch(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().youtube_channel_id == existing().youtube_channel_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'channel_name', 'official_website_url', 'contact_page_urls',
+            'public_business_summary', 'recent_video_titles', 'recent_video_descriptions',
+            'primary_email', 'primary_email_source_url', 'primary_email_source_type',
+            'primary_validation_status', 'emails_found_count', 'sources_checked',
+            'research_progress', 'retry_count', 'error_message', 'research_notes',
+            'last_researched_at', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'research_progress', 'retry_count', 'error_message', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(researchId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 8. Discovered Public Business Emails
+    match /discovered_emails/{emailDocId} {
+      allow get: if isUncreatedCanonicalDoc(emailDocId, '[a-zA-Z0-9_\\-]{5,64}_[a-z0-9_]{1,60}')
+        || isVerifiedUser()
+        && isValidId(emailDocId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(emailDocId)
+        && isValidDiscoveredEmail(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(emailDocId)
+        && isValidDiscoveredEmail(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().youtube_channel_id == existing().youtube_channel_id
+        && incoming().email_normalized == existing().email_normalized
+        && incoming().discovered_at == existing().discovered_at
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'source_url', 'source_type', 'validation_status', 'confidence_level',
+          'research_notes', 'is_primary', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(emailDocId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 9. Email Validation Telemetry
+    match /email_validation/{validationId} {
+      allow get: if isUncreatedCanonicalDoc(validationId, '[a-zA-Z0-9_\\-]{5,64}_[a-z0-9_]{1,60}')
+        || isVerifiedUser()
+        && isValidId(validationId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(validationId)
+        && isValidEmailValidation(incoming())
+        && validationId == incoming().emailDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/discovered_emails/$(incoming().emailDocId))
+        && get(/databases/$(database)/documents/discovered_emails/$(incoming().emailDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(validationId)
+        && isValidEmailValidation(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().emailDocId == existing().emailDocId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'syntax_valid', 'domain_valid', 'mx_available', 'mx_records',
+          'is_disposable', 'is_duplicate', 'smtp_checked', 'validation_status',
+          'notes', 'validated_at', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(validationId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 10. Personalized Gemini Drafts
+    match /personalized_drafts/{draftId} {
+      allow get: if isUncreatedCanonicalDoc(draftId, '[a-zA-Z0-9_\\-]{5,64}')
+        || isVerifiedUser()
+        && isValidId(draftId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(draftId)
+        && isValidPersonalizedDraft(incoming())
+        && draftId == incoming().channelDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(draftId)
+        && isValidPersonalizedDraft(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().youtube_channel_id == existing().youtube_channel_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'subject', 'body', 'followup_subject', 'followup_body', 'draft_status',
+            'approval_status', 'needs_manual_personalization', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'model_used', 'tone', 'subject', 'greeting', 'opening', 'observation',
+            'editing_opportunity', 'service_intro', 'cta', 'closing', 'body',
+            'followup_subject', 'followup_body', 'draft_status', 'approval_status',
+            'needs_manual_personalization', 'personalization_notes', 'fact_basis',
+            'version', 'error_message', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(draftId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 11. Bulk Research Jobs
+    match /research_jobs/{jobId} {
+      allow get: if isVerifiedUser()
+        && isValidId(jobId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidResearchJob(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(jobId)
+        && isValidResearchJob(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'completed'
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'current_index', 'processed_count', 'emails_found_count',
+            'drafts_generated_count', 'failed_count', 'status',
+            'current_channel_name', 'error_message', 'startedAt',
+            'completedAt', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'error_message', 'startedAt', 'completedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // 12. Persistent Sending Queue (Phase 3 — prevents re-sending already-sent messages)
+    match /sending_queue/{queueId} {
+      allow get: if isVerifiedUser()
+        && isValidId(queueId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(queueId)
+        && isValidSendingQueueItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(queueId)
+        && isValidSendingQueueItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().youtube_channel_id == existing().youtube_channel_id
+        && incoming().recipient_normalized == existing().recipient_normalized
+        && incoming().idempotency_key == existing().idempotency_key
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().status != 'sent'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subject', 'body', 'approval_status', 'status', 'scheduled_at',
+              'sent_at', 'provider_message_id', 'thread_id', 'error_message',
+              'retry_count', 'provider_id', 'sender_account', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            existing().status == 'sent'
+            && incoming().status in ['replied', 'bounced', 'unsubscribed']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'error_message', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 13. Follow-up Schedules (Phase 3)
+    match /followup_schedules/{followupId} {
+      allow get: if isVerifiedUser()
+        && isValidId(followupId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(followupId)
+        && isValidFollowupSchedule(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(followupId)
+        && isValidFollowupSchedule(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().initial_queue_id == existing().initial_queue_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'subject', 'body', 'scheduled_for', 'status', 'stop_reason', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 14. Inbox Replies (Phase 3)
+    match /replies/{replyId} {
+      allow get: if isVerifiedUser()
+        && isValidId(replyId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(replyId)
+        && isValidReplyMessage(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(replyId)
+        && isValidReplyMessage(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().channelDocId == existing().channelDocId
+        && incoming().message_id == existing().message_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'classification', 'classification_confidence', 'classification_summary',
+          'suggested_reply_subject', 'suggested_reply_body', 'conversation_status',
+          'followups_stopped', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 15. Global Suppression & Unsubscribe Ledger (Phase 3 — PERMANENT, NON-DELETABLE, IMMUTABLE)
+    match /suppression_list/{suppressionId} {
+      allow get: if isUncreatedCanonicalDoc(suppressionId, '[a-zA-Z0-9_\\-]{4,64}')
+        || isVerifiedUser()
+        && isValidId(suppressionId)
+        && resource != null
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(suppressionId)
+        && isValidSuppressionEntry(incoming())
+        && suppressionId == request.auth.uid + '_' + incoming().email_hash
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 16. CRM Activities & Audit History (Phase 3 — Append-Only Ledger)
+    match /crm_activities/{activityId} {
+      allow get: if isVerifiedUser()
+        && isValidId(activityId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(activityId)
+        && isValidCrmActivity(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/channels/$(incoming().channelDocId))
+        && get(/databases/$(database)/documents/channels/$(incoming().channelDocId)).data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "DEVZK AI Outreach Engine",
+  "description": "YouTube creator lead discovery, relevance scoring, and campaign management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

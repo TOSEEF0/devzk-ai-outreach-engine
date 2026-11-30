@@ -1,0 +1,724 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated workspace user profile isolated strictly to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user discovery preferences, daily YouTube API quota tracking, and Phase 2 research/Gemini preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dailyQuotaLimit": { "type": "number" },
+        "quotaUsageDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "quotaUsedToday": { "type": "number" },
+        "browserResearchEnabled": { "type": "boolean" },
+        "maxPagesPerQuery": { "type": "number" },
+        "maxQueriesPerCampaign": { "type": "number" },
+        "qualifiedScoreThreshold": { "type": "number" },
+        "lastConnectivityCheckAt": { "type": "string", "maxLength": 64 },
+        "geminiModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.1-flash-lite"] },
+        "businessWebsite": { "type": "string", "maxLength": 300 },
+        "researchBatchSize": { "type": "number" },
+        "researchDelayMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "dailyQuotaLimit",
+        "quotaUsageDate",
+        "quotaUsedToday",
+        "browserResearchEnabled",
+        "maxPagesPerQuery",
+        "maxQueriesPerCampaign",
+        "qualifiedScoreThreshold",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiscoveryCampaign": {
+      "title": "DiscoveryCampaign",
+      "description": "YouTube creator lead discovery campaign configuration and progress totals.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaign_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "niche": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "hashtags": { "type": "array", "description": "Up to 30 hashtags" },
+        "keywords": { "type": "array", "description": "Up to 30 keywords" },
+        "country": { "type": "string", "maxLength": 2 },
+        "cities": { "type": "array", "description": "Up to 15 target cities" },
+        "no_geo_restriction": { "type": "boolean" },
+        "minimum_subscribers": { "type": "number" },
+        "maximum_subscribers": { "type": "number" },
+        "include_hidden_subscribers": { "type": "boolean" },
+        "requested_lead_count": { "type": "number" },
+        "discovered_count": { "type": "number" },
+        "upload_activity_preference": {
+          "type": "string",
+          "enum": ["any", "last_30_days", "last_90_days", "last_180_days", "last_365_days"]
+        },
+        "min_public_videos": { "type": "number" },
+        "require_niche_match": { "type": "boolean" },
+        "strict_country_match": { "type": "boolean" },
+        "exclude_previously_discovered": { "type": "boolean" },
+        "exclude_previously_contacted": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "running", "paused", "completed", "stopped", "failed", "quota_exhausted"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "campaign_name",
+        "niche",
+        "hashtags",
+        "keywords",
+        "cities",
+        "no_geo_restriction",
+        "minimum_subscribers",
+        "include_hidden_subscribers",
+        "requested_lead_count",
+        "discovered_count",
+        "upload_activity_preference",
+        "min_public_videos",
+        "require_niche_match",
+        "exclude_previously_discovered",
+        "exclude_previously_contacted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiscoveryJob": {
+      "title": "DiscoveryJob",
+      "description": "Persistent YouTube lead discovery execution job with pagination cursor and counters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currentQuery": { "type": "string", "maxLength": 240 },
+        "queryQueue": { "type": "array", "description": "Planned query objects, max 40" },
+        "totalPlannedQueries": { "type": "number" },
+        "currentQueryIndex": { "type": "number" },
+        "nextPageToken": { "type": "string", "maxLength": 256 },
+        "currentPageNumber": { "type": "number" },
+        "completedQueries": { "type": "number" },
+        "pagesProcessed": { "type": "number" },
+        "channelsDiscovered": { "type": "number" },
+        "duplicatesSkipped": { "type": "number" },
+        "filteredOutCount": { "type": "number" },
+        "quotaUsed": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "running", "paused", "completed", "stopped", "failed", "quota_exhausted"]
+        },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "pipelineCounters": { "type": "object", "description": "9-stage discovery funnel counters" },
+        "rejectionReasons": { "type": "object", "description": "Per-reason filter rejection counts" },
+        "campaignConfig": { "type": "object", "description": "Exact campaign configuration snapshot at job creation" },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "campaignId",
+        "campaignName",
+        "queryQueue",
+        "totalPlannedQueries",
+        "currentQueryIndex",
+        "currentPageNumber",
+        "completedQueries",
+        "pagesProcessed",
+        "channelsDiscovered",
+        "duplicatesSkipped",
+        "filteredOutCount",
+        "quotaUsed",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChannelLead": {
+      "title": "ChannelLead",
+      "description": "Deduplicated YouTube creator channel record keyed by ownerId_youtubeChannelId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "channel_url": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "custom_url": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 10000 },
+        "subscriber_count": { "type": "number" },
+        "hidden_subscriber_count": { "type": "boolean" },
+        "video_count": { "type": "number" },
+        "view_count": { "type": "number" },
+        "reported_country": { "type": "string", "maxLength": 8 },
+        "location_evidence_type": {
+          "type": "string",
+          "enum": ["channel_reported_country", "public_business_location", "search_location_context", "unknown"]
+        },
+        "location_evidence": { "type": "object" },
+        "channel_created_at": { "type": "string", "maxLength": 64 },
+        "last_upload_date": { "type": "string", "maxLength": 64 },
+        "recent_long_form_videos": { "type": "number" },
+        "avg_recent_video_duration_sec": { "type": "number" },
+        "niche": { "type": "string", "maxLength": 80 },
+        "relevance_score": { "type": "number" },
+        "score_explanation": { "type": "object" },
+        "discovery_source": {
+          "type": "string",
+          "enum": ["youtube_api_v3", "public_page_research", "web_search_provider"]
+        },
+        "research_status": {
+          "type": "string",
+          "enum": ["discovered", "enriched", "qualified", "below_threshold", "contacted"]
+        },
+        "public_website_url": { "type": "string", "maxLength": 400 },
+        "previously_contacted": { "type": "boolean" },
+        "do_not_contact": { "type": "boolean" },
+        "matched_subscriber_filter": { "type": "boolean" },
+        "campaign_ids": { "type": "array", "description": "Up to 50 linked campaign IDs" },
+        "discovered_at": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "youtube_channel_id",
+        "channel_name",
+        "channel_url",
+        "description",
+        "hidden_subscriber_count",
+        "video_count",
+        "view_count",
+        "location_evidence_type",
+        "location_evidence",
+        "recent_long_form_videos",
+        "niche",
+        "relevance_score",
+        "discovery_source",
+        "research_status",
+        "previously_contacted",
+        "matched_subscriber_filter",
+        "campaign_ids",
+        "discovered_at",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "Immutable log entry for each executed YouTube search query page.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "searchQuery": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "searchType": { "type": "string", "enum": ["video", "channel"] },
+        "searchSource": {
+          "type": "string",
+          "enum": ["youtube_api_v3", "public_page_research", "web_search_provider"]
+        },
+        "pageNumber": { "type": "number" },
+        "resultsFound": { "type": "number" },
+        "quotaCost": { "type": "number" },
+        "executionStatus": {
+          "type": "string",
+          "enum": ["success", "empty", "error", "quota_exceeded"]
+        },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "campaignId",
+        "jobId",
+        "searchQuery",
+        "searchType",
+        "searchSource",
+        "pageNumber",
+        "resultsFound",
+        "quotaCost",
+        "executionStatus",
+        "createdAt"
+      ]
+    },
+    "EmailResearch": {
+      "title": "EmailResearch",
+      "description": "Per-lead public business research record keyed by canonical channelDocId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "official_website_url": { "type": "string", "maxLength": 400 },
+        "contact_page_urls": { "type": "array", "description": "Up to 15 discovered contact/about URLs" },
+        "public_business_summary": { "type": "string", "maxLength": 4000 },
+        "recent_video_titles": { "type": "array", "description": "Up to 10 recent video titles" },
+        "recent_video_descriptions": { "type": "array", "description": "Up to 10 recent video description excerpts" },
+        "primary_email": { "type": "string", "maxLength": 254 },
+        "primary_email_source_url": { "type": "string", "maxLength": 500 },
+        "primary_email_source_type": { "type": "string", "enum": ["youtube", "official_website", "public_web_page"] },
+        "primary_validation_status": {
+          "type": "string",
+          "enum": ["Publicly Found", "Syntax Valid", "Domain Valid", "MX Available", "Needs Review", "Invalid", "Duplicate", "Not Found"]
+        },
+        "emails_found_count": { "type": "number" },
+        "sources_checked": { "type": "array", "description": "Up to 20 source identifiers checked" },
+        "research_progress": {
+          "type": "string",
+          "enum": ["pending", "in_progress", "completed", "failed", "skipped_dnc"]
+        },
+        "retry_count": { "type": "number" },
+        "error_message": { "type": "string", "maxLength": 1000 },
+        "research_notes": { "type": "string", "maxLength": 2000 },
+        "last_researched_at": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "channelDocId",
+        "youtube_channel_id",
+        "channel_name",
+        "contact_page_urls",
+        "public_business_summary",
+        "recent_video_titles",
+        "recent_video_descriptions",
+        "primary_validation_status",
+        "emails_found_count",
+        "sources_checked",
+        "research_progress",
+        "retry_count",
+        "research_notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiscoveredEmail": {
+      "title": "DiscoveredEmail",
+      "description": "Explicitly published public business email with source URL evidence and duplicate-proof key.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "email_normalized": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "source_url": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "source_type": { "type": "string", "enum": ["youtube", "official_website", "public_web_page"] },
+        "validation_status": {
+          "type": "string",
+          "enum": ["Publicly Found", "Syntax Valid", "Domain Valid", "MX Available", "Needs Review", "Invalid", "Duplicate", "Not Found"]
+        },
+        "confidence_level": { "type": "string", "enum": ["high", "medium", "low", "none"] },
+        "research_notes": { "type": "string", "maxLength": 1000 },
+        "is_primary": { "type": "boolean" },
+        "discovered_at": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "channelDocId",
+        "youtube_channel_id",
+        "channel_name",
+        "email",
+        "email_normalized",
+        "source_url",
+        "source_type",
+        "validation_status",
+        "confidence_level",
+        "research_notes",
+        "is_primary",
+        "discovered_at",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmailValidation": {
+      "title": "EmailValidation",
+      "description": "Multi-stage syntax, domain, MX, disposable, and duplicate validation telemetry for a discovered email.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "emailDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "syntax_valid": { "type": "boolean" },
+        "domain_valid": { "type": "boolean" },
+        "mx_available": { "type": "boolean" },
+        "mx_records": { "type": "array", "description": "Up to 10 MX hostnames" },
+        "is_disposable": { "type": "boolean" },
+        "is_duplicate": { "type": "boolean" },
+        "smtp_checked": { "type": "boolean" },
+        "validation_status": {
+          "type": "string",
+          "enum": ["Publicly Found", "Syntax Valid", "Domain Valid", "MX Available", "Needs Review", "Invalid", "Duplicate", "Not Found"]
+        },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "validated_at": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "channelDocId",
+        "emailDocId",
+        "email",
+        "syntax_valid",
+        "domain_valid",
+        "mx_available",
+        "mx_records",
+        "is_disposable",
+        "is_duplicate",
+        "smtp_checked",
+        "validation_status",
+        "notes",
+        "validated_at",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PersonalizedDraft": {
+      "title": "PersonalizedDraft",
+      "description": "Unique Gemini-generated personalized outreach draft per lead keyed by canonical channelDocId.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "model_used": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "greeting": { "type": "string", "maxLength": 200 },
+        "opening": { "type": "string", "maxLength": 1000 },
+        "observation": { "type": "string", "maxLength": 1500 },
+        "service_intro": { "type": "string", "maxLength": 1000 },
+        "cta": { "type": "string", "maxLength": 600 },
+        "closing": { "type": "string", "maxLength": 400 },
+        "body": { "type": "string", "maxLength": 6000 },
+        "draft_status": {
+          "type": "string",
+          "enum": ["not_generated", "generated", "needs_manual_review", "edited", "failed"]
+        },
+        "needs_manual_personalization": { "type": "boolean" },
+        "personalization_notes": { "type": "string", "maxLength": 1000 },
+        "fact_basis": { "type": "array", "description": "Up to 15 factual observations grounded in lead data" },
+        "version": { "type": "number" },
+        "error_message": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "channelDocId",
+        "youtube_channel_id",
+        "channel_name",
+        "model_used",
+        "subject",
+        "greeting",
+        "opening",
+        "observation",
+        "service_intro",
+        "cta",
+        "closing",
+        "body",
+        "draft_status",
+        "needs_manual_personalization",
+        "personalization_notes",
+        "fact_basis",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResearchJob": {
+      "title": "ResearchJob",
+      "description": "Persistent Phase 2 bulk email research and Gemini draft generation job.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mode": {
+          "type": "string",
+          "enum": ["all", "selected", "without_email", "retry_failed", "drafts_only"]
+        },
+        "lead_ids": { "type": "array", "description": "Up to 500 canonical channelDocIds" },
+        "total_leads": { "type": "number" },
+        "current_index": { "type": "number" },
+        "processed_count": { "type": "number" },
+        "emails_found_count": { "type": "number" },
+        "drafts_generated_count": { "type": "number" },
+        "failed_count": { "type": "number" },
+        "batch_size": { "type": "number" },
+        "delay_ms": { "type": "number" },
+        "generate_drafts": { "type": "boolean" },
+        "gemini_model": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.1-flash-lite"] },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "running", "paused", "completed", "cancelled", "failed"]
+        },
+        "current_channel_name": { "type": "string", "maxLength": 200 },
+        "error_message": { "type": "string", "maxLength": 1000 },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "lead_ids",
+        "total_leads",
+        "current_index",
+        "processed_count",
+        "emails_found_count",
+        "drafts_generated_count",
+        "failed_count",
+        "batch_size",
+        "delay_ms",
+        "generate_drafts",
+        "gemini_model",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SendingQueueItem": {
+      "title": "SendingQueueItem",
+      "description": "Approved and scheduled outreach email in the persistent sending queue with duplicate-send idempotency key.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "recipient_email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "recipient_normalized": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "sender_account": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "provider_id": { "type": "string", "enum": ["zoho_mail", "smtp", "microsoft_graph", "gmail", "sandbox"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 6500 },
+        "followup_step": { "type": "number" },
+        "parent_queue_id": { "type": "string", "maxLength": 128 },
+        "idempotency_key": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "approval_status": { "type": "string", "enum": ["pending_approval", "approved", "rejected"] },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending_approval", "approved", "scheduled", "sending", "sent", "failed", "cancelled", "replied", "bounced", "unsubscribed", "suppressed"]
+        },
+        "scheduled_at": { "type": "string", "maxLength": 64 },
+        "sent_at": { "type": "string", "maxLength": 64 },
+        "provider_message_id": { "type": "string", "maxLength": 240 },
+        "thread_id": { "type": "string", "maxLength": 240 },
+        "error_message": { "type": "string", "maxLength": 1000 },
+        "retry_count": { "type": "number" },
+        "max_retries": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "channelDocId", "youtube_channel_id", "channel_name",
+        "recipient_email", "recipient_normalized", "sender_account", "provider_id",
+        "subject", "body", "followup_step", "idempotency_key", "approval_status",
+        "status", "retry_count", "max_retries", "createdAt", "updatedAt"
+      ]
+    },
+    "FollowupSchedule": {
+      "title": "FollowupSchedule",
+      "description": "Compliant follow-up schedule item with automatic stop-condition enforcement.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "initial_queue_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipient_email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "recipient_normalized": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "step_number": { "type": "number" },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 6500 },
+        "delay_days": { "type": "number" },
+        "scheduled_for": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["scheduled", "queued", "sent", "stopped", "cancelled"] },
+        "stop_reason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "channelDocId", "initial_queue_id", "recipient_email",
+        "recipient_normalized", "step_number", "subject", "body", "delay_days",
+        "scheduled_for", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ReplyMessage": {
+      "title": "ReplyMessage",
+      "description": "Inbound prospect reply with Gemini classification and human-approval suggested response.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "queue_item_id": { "type": "string", "maxLength": 128 },
+        "sender_email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "recipient_email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "message_id": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "thread_id": { "type": "string", "maxLength": 240 },
+        "received_at": { "type": "string", "maxLength": 64 },
+        "reply_content": { "type": "string", "maxLength": 10000 },
+        "classification": {
+          "type": "string",
+          "enum": ["Interested", "Wants Pricing", "Wants Portfolio", "Wants More Information", "Not Interested", "Not Now", "Meeting Request", "Unsubscribe", "Out of Office", "Unclear"]
+        },
+        "classification_confidence": { "type": "number" },
+        "classification_summary": { "type": "string", "maxLength": 1000 },
+        "suggested_reply_subject": { "type": "string", "maxLength": 240 },
+        "suggested_reply_body": { "type": "string", "maxLength": 6000 },
+        "conversation_status": { "type": "string", "enum": ["unread", "reviewed", "responded", "archived"] },
+        "followups_stopped": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "channelDocId", "youtube_channel_id", "channel_name",
+        "sender_email", "recipient_email", "subject", "message_id",
+        "received_at", "reply_content", "classification", "classification_confidence",
+        "classification_summary", "suggested_reply_subject", "suggested_reply_body",
+        "conversation_status", "followups_stopped", "createdAt", "updatedAt"
+      ]
+    },
+    "SuppressionEntry": {
+      "title": "SuppressionEntry",
+      "description": "Permanent global suppression and opt-out record; immutable and non-deletable to prevent re-contact.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email_hash": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "email_normalized": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "channelDocId": { "type": "string", "maxLength": 128 },
+        "channel_name": { "type": "string", "maxLength": 200 },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["unsubscribe", "bounce", "do_not_contact", "reply_opt_out", "manual"] },
+        "source": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email_hash", "email", "email_normalized", "reason", "source", "notes", "createdAt"]
+    },
+    "CrmActivity": {
+      "title": "CrmActivity",
+      "description": "Append-only prospect timeline, CRM notes, stage transitions, and analytics event ledger.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelDocId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "youtube_channel_id": { "type": "string", "minLength": 5, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "campaign_id": { "type": "string", "maxLength": 128 },
+        "activity_type": {
+          "type": "string",
+          "enum": ["stage_change", "note", "email_researched", "draft_generated", "draft_approved", "email_sent", "followup_scheduled", "followup_stopped", "reply_received", "suppressed", "bounced", "meeting_scheduled", "proposal_sent"]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "previous_stage": { "type": "string", "maxLength": 40 },
+        "new_stage": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "channelDocId", "youtube_channel_id", "channel_name", "activity_type", "title", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private authenticated user profile keyed by Firebase Auth UID."
+    },
+    "/user_settings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user discovery preferences, quota ledger, and Phase 2/3 Gemini, sending, and scoring settings keyed by UID."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/DiscoveryCampaign" },
+      "description": "User-owned YouTube lead discovery and outreach campaigns."
+    },
+    "/discovery_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/DiscoveryJob" },
+      "description": "Persistent YouTube discovery jobs linked to a user-owned campaign."
+    },
+    "/channels/{channelDocId}": {
+      "schema": { "$ref": "#/entities/ChannelLead" },
+      "description": "Deduplicated YouTube channel leads keyed by {ownerId}_{youtube_channel_id}."
+    },
+    "/search_history/{historyId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryEntry" },
+      "description": "Append-only execution log of paginated YouTube search queries."
+    },
+    "/email_research/{researchId}": {
+      "schema": { "$ref": "#/entities/EmailResearch" },
+      "description": "Per-lead public business research results keyed by canonical channelDocId."
+    },
+    "/discovered_emails/{emailDocId}": {
+      "schema": { "$ref": "#/entities/DiscoveredEmail" },
+      "description": "Deduplicated public business emails with source URL evidence linked to an owned ChannelLead."
+    },
+    "/email_validation/{validationId}": {
+      "schema": { "$ref": "#/entities/EmailValidation" },
+      "description": "Multi-stage email syntax, domain, MX, disposable, and duplicate validation details."
+    },
+    "/personalized_drafts/{draftId}": {
+      "schema": { "$ref": "#/entities/PersonalizedDraft" },
+      "description": "Unique Gemini-generated personalized outreach drafts per lead keyed by canonical channelDocId."
+    },
+    "/research_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ResearchJob" },
+      "description": "Persistent Phase 2 bulk email research and draft generation jobs."
+    },
+    "/sending_queue/{queueId}": {
+      "schema": { "$ref": "#/entities/SendingQueueItem" },
+      "description": "Persistent approved outreach sending queue items with idempotency keys and delivery tracking."
+    },
+    "/followup_schedules/{followupId}": {
+      "schema": { "$ref": "#/entities/FollowupSchedule" },
+      "description": "Scheduled follow-up items with stop-condition status."
+    },
+    "/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/ReplyMessage" },
+      "description": "Synchronized or logged prospect replies with Gemini classification and human-approval draft suggestions."
+    },
+    "/suppression_list/{suppressionId}": {
+      "schema": { "$ref": "#/entities/SuppressionEntry" },
+      "description": "Permanent non-deletable global suppression and unsubscribe ledger."
+    },
+    "/crm_activities/{activityId}": {
+      "schema": { "$ref": "#/entities/CrmActivity" },
+      "description": "Append-only CRM prospect timeline, notes, stage transitions, and analytics events."
+    }
+  }
+}

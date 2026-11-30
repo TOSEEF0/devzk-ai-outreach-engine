@@ -1,0 +1,13 @@
+{
+  "backedUpAt": "2026-11-28T13:04:00.693Z",
+  "projectId": "devzk-outreach-engine",
+  "databaseId": "ai-studio-devzkaioutreache-1dd1652a-6fff-41d1-8c38-452209883087",
+  "releaseName": "projects/devzk-outreach-engine/releases/cloud.firestore/ai-studio-devzkaioutreache-1dd1652a-6fff-41d1-8c38-452209883087",
+  "rulesetName": "projects/devzk-outreach-engine/rulesets/19f6f6f8-b362-4e76-93b0-51860e0e723f",
+  "releaseCreateTime": "2026-11-28T05:12:19.281964Z",
+  "releaseUpdateTime": "2026-11-28T05:13:07.534542Z",
+  "sourceFileName": "firestore.rules",
+  "deployedLineCount": 1267,
+  "deployedByteLength": 65052,
+  "deployedSha256": "CF96EFE021A204BBF5235C2C0941C7E6146C0CD36A7CBC70CBD4C69DB9F02F04"
+}

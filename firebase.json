@@ -1,0 +1,8 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-devzkaioutreache-1dd1652a-6fff-41d1-8c38-452209883087",
+      "rules": "firestore.rules"
+    }
+  ]
+}
